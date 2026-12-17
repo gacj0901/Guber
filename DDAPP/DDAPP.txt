@@ -1,0 +1,81 @@
+DDAPP (Aplicación para el Día D)
+
+Plataforma de Monitoreo y Gestión Electoral en Tiempo Real (Modelo Radar Táctico)
+
+
+1. Visión General del Sistema
+
+Plataforma dividida en dos entornos sincronizados en tiempo real:
+1. App Móvil (Android / iOS) — Terminal de Campo (RP): Herramienta minimalista de cero distracción para validación de presencia silenciosa y envío estructurado de incidencias y actas.
+2. Consola Web de Escritorio (PC) — Centro de Mando (Estilo Conflict Radar 360°): Interfaz geoespacial oscura para visualización de cobertura territorial, recepción de alertas en buzones por casilla y repositorio automatizado de actas en PDF.
+
+2. Lógica Geoespacial y Reglas de Activación (Núcleo del Sistema)
+
+El sistema trabaja con dos capas geográficas distintas precargadas desde los catálogos oficiales (INE / IEEPCNL):
+1. Capa de Polígonos (Perímetro Electoral): Delimita el área geográfica que abarca cada sección electoral. Por defecto aparece apagada o en gris neutro en el mapa.
+2. Capa de Puntos (Ubicación Exacta de Casilla): Coordenada exacta (latitud/longitud) del inmueble donde se instala la casilla, con una geocerca estricta de 10 metros de radio.
+
+Reglas de Validación y Pintado en Mapa:
+
+• Condición de Activación: Al iniciar sesión, la app móvil verifica el GPS. Solo permite activar el monitoreo de jornada si el dispositivo se encuentra dentro del radio de 10 metros de la ubicación exacta de su casilla. (Estar dentro del polígono de la sección electoral no es suficiente; debe estar en el punto exacto de la casilla).
+• Iluminación Territorial: En el instante en que el RP valida su presencia dentro de los 10 metros, el sistema ilumina en el mapa de PC todo el polígono de cobertura electoral correspondiente a esa casilla (cambiando a color verde activo) y marca el pin de la casilla.
+• Pulso Silencioso Aleatorio: Una vez activado, el servicio en segundo plano envía paquetes de geolocalización silenciosos (sin notificaciones push ni alertas en pantalla) en intervalos aleatorios de 15, 30 o 60 minutos (calculados dinámicamente por el sistema).
+	• Si un pulso sale del radio de 10 metros (más margen técnico de deriva GPS de ~5-10m) o se pierden dos pulsos consecutivos, el polígono cambia de Verde a Amarillo/Rojo en la consola de PC y dispara una alerta en la columna de monitoreo.
+
+3. Gestión de Usuarios y Seguridad de Acceso
+
+Los Representantes de Casilla (RPs) se cargan previamente en la base de datos antes de la jornada (sin registro abierto al público).
+• Formato de Usuario (Login): Número identificador de sección y casilla asignada (ej. 1045-B1 o 1045-C2).
+• Formato de Contraseña: Iniciales del representante + código numérico asignado previamente (ej. JPR-8492).
+• Roles en Consola PC:
+	• Coordinador de Ruta (RG): Visualiza únicamente los polígonos y buzones de sus casillas asignadas.
+	• Coordinador Municipal / Distrital: Visualiza su demarcación completa.
+	• Centro de Mando / Dirección: Visualiza todo el territorio (PoC Monterrey / Estado de Nuevo León).
+
+4. Especificación de Interfaces
+
+
+A. App Móvil del Representante (Diseño Minimalista — 3 Botones)
+
+Tras iniciar sesión y validar el GPS a 10 metros de la casilla, la pantalla principal bloquea distracciones y muestra únicamente:
+• Encabezado fijo: Número de casilla (ej. Sección 1045 - Básica 1) e indicador luminoso verde discreto (Monitoreo Activo).
+• Botón 1: CÁMARA RÁPIDA (Evidencia Visual)
+	• Abre la cámara nativa para capturar incidentes en tiempo real (propaganda, anomalías exteriores, escritos de incidentes).
+	• Incrusta metadatos invisibles (fecha, hora exacta, coordenadas GPS y número de casilla) y envía la imagen al buzón de esa casilla en la consola de PC.
+• Botón 2: NOTA DE REPORTE (Formulario Pre-formateado)
+	• Despliega un formulario rápido de selección única para no perder tiempo escribiendo:
+		• Tipo de evento: Apertura de casilla / Retraso en instalación / Ausencia de funcionario / Incidente en votación / Cierre de casilla / Otro.
+		• Nivel de urgencia: Informativo / Requiere apoyo jurídico / Crítico.
+		• Campo de texto corto (opcional): Breve descripción.
+	• Al enviar, cae directo al buzón de la casilla en PC.
+• Botón 3: ESCÁNER DE ACTA (Digitalización y PDF)
+	• Activa modo escáner de documentos con detección automática de bordes, corrección de perspectiva y filtro de alto contraste (blanco y negro / mejora de nitidez para que los números de votos sean 100% legibles).
+	• Permite capturar una o varias páginas (ej. sábana y acta), las compila automáticamente en un solo archivo PDF nombrado por casilla (ej. ACTA_1045_B1.pdf) y lo envía al repositorio de actas de la consola de PC.
+(Nota técnica: Todos los envíos cuentan con cola Offline local; si no hay señal celular en la escuela, se guardan en el teléfono y se transmiten automáticamente al recuperar datos).
+
+B. Consola Web de Monitoreo en PC (Estilo Conflict Radar 360°)
+
+Interfaz en modo oscuro (Dark UI) optimizada para pantallas panorámicas y centros de mando:
+1. Panel Central — Mapa Geoespacial Interactivo:
+	• Muestra la cartografía de Monterrey / Nuevo León con los polígonos de las secciones electorales y los pines de cada casilla.
+	• Código de colores en tiempo real:
+		• Gris oscuro: Casilla sin RP activado.
+		• Verde neón/esmeralda: RP activo dentro de los 10 metros (polígono iluminado).
+		• Ámbar: Sin pulso GPS reciente (alerta preventiva).
+		• Rojo pulsante: Abandono de perímetro o reporte marcado como Crítico en el buzón.
+	• Al hacer clic sobre cualquier polígono o casilla iluminada, se abre directamente su buzón individual.
+2. Columna Alterna Derecha — Pestañas Operativas:
+	• Pestaña 1: Buzones de Casillas (Alertas en Vivo)
+		• Lista dinámica de las casillas con indicador visual (punto de notificación/parpadeo y contador) cuando entra un nuevo reporte o fotografía.
+		• Filtros rápidos: Todas / Con alertas nuevas / Críticas / Sin presencia.
+		• Al abrir un buzón se muestra la línea de tiempo de esa casilla (hora de check-in, pulsos GPS, notas pre-formateadas y fotos de evidencia).
+	• Pestaña 2: Repositorio de Actas (Almacenamiento PDF)
+		• Gestor de archivos organizado por Distrito / Sección / Casilla.
+		• Muestra en tiempo real los archivos PDF compilados que van llegando desde el Botón 3 de las apps móviles, con vista previa rápida, descarga individual o descarga masiva por lotes para el equipo de cómputo y defensa jurídica.
+
+5. Stack Tecnológico Recomendado (PoC Monterrey -> Escala 30,000 RPs)
+
+• App Móvil: React Native o Capacitor (permite compilar para Android e iOS desde un mismo código, acceder a servicios nativos de GPS silencioso en segundo plano y usar librerías de escaneo de documentos como OpenCV / ML Kit para generar el PDF).
+• Consola Web PC: React / Next.js + MapLibre GL JS (renderiza miles de polígonos vectoriales y capas iluminadas tipo radar sin latencia).
+• Base de Datos y Geoprocesamiento: PostgreSQL + PostGIS (calcula en milisegundos si la coordenada del RP está dentro de los 10 metros exactos de la casilla).
+• Tiempo Real y Almacenamiento: Supabase (para sincronización instantánea del mapa y notificaciones de buzones) + Cloudflare R2 / AWS S3 (almacenamiento seguro para fotografías y archivos PDF de actas).

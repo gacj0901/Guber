@@ -1,0 +1,26 @@
+# Guber ecosystem: local datasets, credentials imagery and generated artifacts.
+# Source code lives in IDC/IDC_REBUILD; these paths remain local-only.
+
+/IDC/INE FOTOS cc/
+/IDC/idc-rebuild-apk/
+/IDC/idc-rebuild-apk.zip
+/IDC/idc-yolox-env/
+/IDC/idc-yolox-ines3-training/
+/IDC/idc-yolox-unified-all/
+/IDC/idc-yolox-unified-evaluation/
+/IDC/yolox-upstream/
+/IDC/*.pth
+/IDC/*.zip
+
+# Private identity documents, generated previews and additional local runs.
+/IDC/*.pdf
+/IDC/*.png
+/IDC/*.ico
+/IDC/idc-yolox-development-*/
+
+# OS and editor local files.
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

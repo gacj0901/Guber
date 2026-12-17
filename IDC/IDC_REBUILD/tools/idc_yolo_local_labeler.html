@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Etiquetador local IDC</title>
+<style>
+body{font:16px system-ui;margin:0;background:#15171a;color:#f4f4f4}header,nav{display:flex;gap:12px;align-items:center;padding:8px;background:#24272b}header{justify-content:space-between}nav{justify-content:center;flex-wrap:wrap}button{padding:8px 14px;font-size:16px;border:0;border-radius:6px;cursor:pointer}canvas{display:block;max-width:calc(100vw - 24px);max-height:40vh;margin:6px auto;background:#080808;touch-action:none}#hint{text-align:center;color:#c8d0d9;padding:4px 12px}
+</style>
+<header><strong>Etiquetado local · caja de la credencial</strong><span id="status">Cargando…</span></header>
+<nav><button id="prev">← Anterior</button><span id="counter"></span><button id="next">Siguiente →</button><button id="clear">Quitar caja</button><button id="save">Guardar</button></nav>
+<div id="hint">Arrastra un rectángulo que encierre la tarjeta completa visible. Aunque esté girada, la caja va horizontal/vertical; no traces bordes inclinados. No se etiqueta el texto.</div>
+<canvas id="view"></canvas>
+<script>
+(async()=>{
+const images=await(await fetch('/api/images')).json(),labels=await(await fetch('/api/labels')).json();
+for(const item of Object.values(labels)){if(item?.bbox){item.boxes=[item.bbox];delete item.bbox}}
+const c=document.querySelector('#view'),x=c.getContext('2d'),status=document.querySelector('#status'),counter=document.querySelector('#counter');let i=0,img,drag;
+function draw(){if(!img)return;const s=Math.min(1100/img.width,(window.innerHeight*.38)/img.height,1);c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);x.drawImage(img,0,0,c.width,c.height);for(const b of (labels[images[i].id]?.boxes||[])){x.strokeStyle='#ff2525';x.lineWidth=4;x.strokeRect(b[0]*s,b[1]*s,(b[2]-b[0])*s,(b[3]-b[1])*s)}if(drag){x.strokeStyle='#28e0ff';x.lineWidth=3;x.strokeRect(drag.x,drag.y,drag.w,drag.h)}counter.textContent=`${images[i].label} · ${i+1}/${images.length} · ${images[i].width}×${images[i].height}`}
+async function load(){drag=null;img=await createImageBitmap(await(await fetch('/image/'+images[i].id)).blob());draw()}
+function updateStatus(message=''){const done=images.filter(item=>Array.isArray(labels[item.id]?.boxes)&&labels[item.id].boxes.length>0).length;status.textContent=message||`${done}/${images.length} fotos etiquetadas · guardado localmente`}
+async function save(){const r=await fetch('/api/labels',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(labels)});updateStatus(r.ok?'':'Error al guardar')}
+function xy(a,b){return[Math.round(a*images[i].width/c.width),Math.round(b*images[i].height/c.height)]}
+c.onpointerdown=e=>{const r=c.getBoundingClientRect();drag={x:e.clientX-r.left,y:e.clientY-r.top,w:0,h:0};c.setPointerCapture(e.pointerId);draw()};
+c.onpointermove=e=>{if(!drag)return;const r=c.getBoundingClientRect();drag.w=e.clientX-r.left-drag.x;drag.h=e.clientY-r.top-drag.y;draw()};
+c.onpointerup=async()=>{if(!drag)return;const a=xy(Math.max(0,Math.min(drag.x,drag.x+drag.w)),Math.max(0,Math.min(drag.y,drag.y+drag.h))),b=xy(Math.min(c.width,Math.max(drag.x,drag.x+drag.w)),Math.min(c.height,Math.max(drag.y,drag.y+drag.h)));const entry=labels[images[i].id]||{width:images[i].width,height:images[i].height,boxes:[]};entry.boxes.push([a[0],a[1],b[0],b[1]]);labels[images[i].id]=entry;drag=null;draw();await save()};
+document.querySelector('#prev').onclick=async()=>{if(i>0){i--;await load()}};document.querySelector('#next').onclick=async()=>{if(i<images.length-1){i++;await load()}};document.querySelector('#clear').onclick=async()=>{delete labels[images[i].id];draw();await save()};document.querySelector('#save').onclick=save;
+window.onkeydown=e=>{if(e.key==='ArrowRight')document.querySelector('#next').click();if(e.key==='ArrowLeft')document.querySelector('#prev').click();if(e.key==='s')save()};await load();updateStatus();
+})();
+</script>
+</html>
