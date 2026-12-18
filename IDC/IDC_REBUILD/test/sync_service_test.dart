@@ -27,7 +27,14 @@ AppConfig _config({
       jornadaId: jornadaId,
     );
 
-IdcRecord _record(String id, {String jornadaId = 'JORNADA-TEST'}) => IdcRecord(
+IdcRecord _record(
+  String id, {
+  String jornadaId = 'JORNADA-TEST',
+  String? filenameStem,
+  String? filename,
+  String? dedupeKey,
+}) =>
+    IdcRecord(
       id: id,
       jornadaId: jornadaId,
       nombre: 'PERSONA',
@@ -35,9 +42,9 @@ IdcRecord _record(String id, {String jornadaId = 'JORNADA-TEST'}) => IdcRecord(
       materno: 'UNITARIA',
       fechaNacimiento: DateTime.utc(1990),
       municipioInegi: '000',
-      filenameStem: id,
-      filename: '$id.json',
-      dedupeKey: 'dedupe-$id',
+      filenameStem: filenameStem ?? id,
+      filename: filename ?? '$id.json',
+      dedupeKey: dedupeKey ?? 'dedupe-$id',
       createdAt: DateTime.utc(2026),
     );
 
@@ -228,7 +235,7 @@ void main() {
           jsonEncode({
             'ok': true,
             'request_id': body['request_id'],
-            'inserted': 1,
+            'inserted': (body['records'] as List).length,
           }),
           200);
     });
@@ -238,6 +245,32 @@ void main() {
     await service
         .send(config: _config(), records: [_record('B'), _record('A')]);
     expect(bodies[0]['request_id'], bodies[1]['request_id']);
+  });
+
+  test('rechaza un reintento confirmado sin conteo de inserciones', () async {
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          'ok': true,
+          'request_id': body['request_id'],
+          'duplicate_request': true,
+        }),
+        200,
+      );
+    });
+    final service = SyncService(client: client);
+
+    await expectLater(
+      service.send(config: _config(), records: [_record('A')]),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('conteo completo'),
+        ),
+      ),
+    );
   });
 
   test('rechaza IDs repetidos sin abrir una conexión', () async {
@@ -269,5 +302,142 @@ void main() {
       throwsStateError,
     );
     expect(called, isFalse);
+  });
+
+  test('rechaza identidades locales incompletas antes de cualquier conexión',
+      () async {
+    var calls = 0;
+    final client = MockClient((request) async {
+      calls++;
+      return http.Response('{}', 200);
+    });
+    final service = SyncService(client: client);
+    final invalidRecords = [
+      _record(''),
+      _record('A', filenameStem: ' '),
+      _record('B', filename: ''),
+      _record('C', dedupeKey: ' '),
+    ];
+
+    for (final record in invalidRecords) {
+      await expectLater(
+        service.send(config: _config(), records: [record]),
+        throwsA(
+          isA<StateError>().having(
+            (error) => error.message,
+            'message',
+            contains('identidad local incompleta'),
+          ),
+        ),
+      );
+    }
+    expect(calls, 0);
+  });
+
+  test('acepta un receptor HTTPS genérico sin depender de Apps Script',
+      () async {
+    final endpoint = Uri.parse('https://receiver.example.test/v1/idc');
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(request.url, endpoint);
+      return http.Response(
+        jsonEncode({
+          'ok': true,
+          'request_id': body['request_id'],
+          'inserted': 1,
+          'duplicates': <dynamic>[],
+        }),
+        200,
+      );
+    });
+    final service = SyncService(client: client);
+
+    final result = await service.send(
+      config: _config(endpoint: endpoint.toString()),
+      records: [_record('GENERIC')],
+    );
+
+    expect(result.inserted, 1);
+  });
+
+  test('rechaza una confirmación que no cubre todos los registros', () async {
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          'ok': true,
+          'request_id': body['request_id'],
+          'inserted': 1,
+          'duplicates': <dynamic>[],
+        }),
+        200,
+      );
+    });
+    final service = SyncService(client: client);
+
+    await expectLater(
+      service.send(
+        config: _config(),
+        records: [_record('A'), _record('B')],
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (error) => error.message,
+          'message',
+          contains('conteo completo'),
+        ),
+      ),
+    );
+  });
+
+  test('acepta un lote cubierto completamente por duplicados', () async {
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          'ok': true,
+          'request_id': body['request_id'],
+          'inserted': 0,
+          'duplicates': [
+            {'record_id': 'A'},
+            {'record_id': 'B'},
+          ],
+        }),
+        200,
+      );
+    });
+    final service = SyncService(client: client);
+
+    final result = await service.send(
+      config: _config(),
+      records: [_record('A'), _record('B')],
+    );
+
+    expect(result.inserted, 0);
+    expect(result.duplicateRecords, 2);
+  });
+
+  test('acepta un reintento ya confirmado aunque omita duplicados', () async {
+    final client = MockClient((request) async {
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      return http.Response(
+        jsonEncode({
+          'ok': true,
+          'request_id': body['request_id'],
+          'duplicate_request': true,
+          'inserted': 0,
+        }),
+        200,
+      );
+    });
+    final service = SyncService(client: client);
+
+    final result = await service.send(
+      config: _config(),
+      records: [_record('A')],
+    );
+
+    expect(result.duplicateRequest, isTrue);
+    expect(result.inserted, 0);
   });
 }

@@ -85,7 +85,7 @@ class CaptureStub extends StatefulWidget {
 
   final FileStore store;
   final ConfigStore configStore;
-  final SyncService? sync;
+  final SyncPort? sync;
 
   @override
   State<CaptureStub> createState() => _CaptureStubState();
@@ -109,7 +109,7 @@ class _CaptureStubState extends State<CaptureStub> {
   DateTime? _birthDate;
   String? _sourceImagePath;
   final _ocrText = TextEditingController();
-  late final SyncService _sync;
+  late final SyncPort _sync;
   late final bool _ownsSync;
   AppConfig _config = const AppConfig();
   String _message = 'Núcleo de almacenamiento listo.';
@@ -193,7 +193,7 @@ class _CaptureStubState extends State<CaptureStub> {
         referente: _referente.text,
       );
       setState(() {
-        _message = 'Ficha guardada en este dispositivo. Enviando a Sheets…';
+        _message = 'Ficha guardada en este dispositivo. Enviando al receptor…';
         _sourceImagePath = null;
         _ocrText.clear();
         _name.clear();
@@ -214,7 +214,7 @@ class _CaptureStubState extends State<CaptureStub> {
       });
 
       // Guardar explícitamente la ficha dispara el envío individual. Si la
-      // red o Apps Script no están disponibles, la ficha queda en pendientes
+      // red o el receptor no están disponibles, la ficha queda en pendientes
       // y puede reenviarse desde la sección de almacenamiento.
       if (_sending) {
         setState(() {
@@ -225,7 +225,7 @@ class _CaptureStubState extends State<CaptureStub> {
       }
       setState(() {
         _sending = true;
-        _message = 'Ficha guardada en este dispositivo. Enviando a Sheets…';
+        _message = 'Ficha guardada en este dispositivo. Enviando al receptor…';
       });
       try {
         final result = await _sync.send(config: _config, records: [record]);
@@ -238,7 +238,7 @@ class _CaptureStubState extends State<CaptureStub> {
         } catch (error) {
           if (!mounted) return;
           setState(() {
-            _message = 'Sheets confirmó la ficha, pero el archivado local '
+            _message = 'El receptor confirmó la ficha, pero el archivado local '
                 'falló: $error. No borres archivos; revisa Datos locales '
                 'antes de reintentar.';
             _reloadStorage();
@@ -248,17 +248,17 @@ class _CaptureStubState extends State<CaptureStub> {
         if (!mounted) return;
         setState(() {
           _message = result.duplicateRequest
-              ? 'El servidor ya había recibido esta ficha; quedó archivada en '
+              ? 'El receptor ya había recibido esta ficha; quedó archivada en '
                   '${cut.uri.pathSegments.last}.'
-              : 'Sheets recibió ${result.inserted} fila(s). Copia local en '
+              : 'El receptor recibió ${result.inserted} fila(s). Copia local en '
                   '${cut.uri.pathSegments.last}.';
           _reloadStorage();
         });
       } catch (error) {
         if (!mounted) return;
         setState(() {
-          _message = 'Ficha guardada localmente, pero no se pudo enviar a '
-              'Sheets: $error. Sigue en 01_PENDIENTES para reintentar.';
+          _message = 'Ficha guardada localmente, pero no se pudo enviar al '
+              'receptor: $error. Sigue en 01_PENDIENTES para reintentar.';
           _reloadStorage();
         });
       } finally {
@@ -343,15 +343,15 @@ class _CaptureStubState extends State<CaptureStub> {
         );
       } catch (error) {
         throw StateError(
-          'Sheets confirmó el lote, pero el archivado local falló: $error. '
+          'El receptor confirmó el lote, pero el archivado local falló: $error. '
           'No borres archivos; revisa Datos locales antes de reintentar.',
         );
       }
       if (!mounted) return;
       setState(() {
         final outcome = result.duplicateRequest
-            ? 'El servidor confirmó que este lote ya se había recibido.'
-            : 'Sheets recibió ${result.inserted} fila(s) nueva(s)'
+            ? 'El receptor confirmó que este lote ya se había recibido.'
+            : 'El receptor recibió ${result.inserted} fila(s) nueva(s)'
                 '${result.duplicateRecords > 0 ? ' y reconoció ${result.duplicateRecords} duplicado(s)' : ''}.';
         _message =
             '$outcome Corte de respaldo en el dispositivo: ${cut.uri.pathSegments.last}';
@@ -646,7 +646,7 @@ class _CaptureStubState extends State<CaptureStub> {
                         TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 const Text(
-                  'Escanea la credencial, revisa y corrige los campos detectados, y completa los que falten. Al guardar se conserva una copia local y se intenta enviar la ficha a Google Sheets; si falla la conexión, queda pendiente para reintentar.',
+                  'Escanea la credencial, revisa y corrige los campos detectados, y completa los que falten. Al guardar se conserva una copia local y se intenta enviar la ficha al receptor configurado; si falla la conexión, queda pendiente para reintentar.',
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
@@ -762,7 +762,7 @@ class _CaptureStubState extends State<CaptureStub> {
                   label: Text(
                     _saving || _sending
                         ? 'Procesando…'
-                        : 'Guardar ficha y enviar a Sheets',
+                        : 'Guardar ficha y enviar',
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -961,14 +961,14 @@ class _EndpointSettingsDialogState extends State<_EndpointSettingsDialog> {
                 controller: _endpoint,
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'URL de Apps Script / endpoint',
+                  labelText: 'URL HTTPS del receptor',
                   hintText: 'https://script.google.com/macros/s/.../exec',
                 ),
               ),
               const Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  'Este es el enlace puente de Apps Script (termina en /exec), no el enlace de la hoja.',
+                  'Usa la URL /exec de Apps Script o la de otro receptor compatible; no el enlace de una hoja.',
                   style: TextStyle(fontSize: 12),
                 ),
               ),
@@ -978,7 +978,7 @@ class _EndpointSettingsDialogState extends State<_EndpointSettingsDialog> {
                 enableSuggestions: false,
                 autocorrect: false,
                 decoration: const InputDecoration(
-                  labelText: 'Token de acceso IDC_TOKEN',
+                  labelText: 'Token de acceso del receptor',
                 ),
               ),
               TextField(
@@ -995,7 +995,7 @@ class _EndpointSettingsDialogState extends State<_EndpointSettingsDialog> {
               ),
               const SizedBox(height: 12),
               const Text(
-                'Una URL directa de Google Sheets no recibe POST. Usa la URL /exec de un Web App de Apps Script.',
+                'El receptor debe aceptar el contrato JSON de ID-CAP. Una hoja de cálculo o una página web no recibe este POST.',
                 style: TextStyle(fontSize: 12),
               ),
             ],

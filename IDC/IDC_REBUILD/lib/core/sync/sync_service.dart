@@ -5,28 +5,18 @@ import 'package:http/http.dart' as http;
 
 import '../config/app_config.dart';
 import '../models/idc_record.dart';
+import 'sync_port.dart';
 
-class SyncResult {
-  const SyncResult({
-    required this.requestId,
-    required this.message,
-    required this.inserted,
-    required this.duplicateRequest,
-    required this.duplicateRecords,
-  });
+export 'sync_port.dart' show SyncPort, SyncResult;
 
-  final String requestId;
-  final String message;
-  final int inserted;
-  final bool duplicateRequest;
-  final int duplicateRecords;
-}
-
-class SyncService {
+/// Adaptador HTTPS de [SyncPort]. El receptor se consume únicamente mediante
+/// el contrato JSON documentado en `docs/sync_port_contract.md`.
+class SyncService implements SyncPort {
   SyncService({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
 
+  @override
   Future<SyncResult> send(
       {required AppConfig config, required List<IdcRecord> records}) async {
     if (!config.isReady) {
@@ -34,6 +24,7 @@ class SyncService {
         config.configurationIssue ?? 'La configuración de envío no es válida.',
       );
     }
+    final endpoint = Uri.parse(config.endpoint.trim());
     if (records.isEmpty) throw StateError('No hay registros para enviar.');
     final recordIds = <String>{};
     for (final record in records) {
@@ -42,8 +33,13 @@ class SyncService {
           'El registro ${record.id} pertenece a otra jornada; no se envió nada.',
         );
       }
-      if (record.id.trim().isEmpty || record.dedupeKey.trim().isEmpty) {
-        throw StateError('Hay un registro sin identidad o dedupe_key válidos.');
+      if (record.id.trim().isEmpty ||
+          record.filename.trim().isEmpty ||
+          record.filenameStem.trim().isEmpty ||
+          record.dedupeKey.trim().isEmpty) {
+        throw StateError(
+          'Hay un registro con identidad local incompleta; no se envió nada.',
+        );
       }
       if (!recordIds.add(record.id)) {
         throw StateError('El lote contiene un ID repetido: ${record.id}');
@@ -53,7 +49,7 @@ class SyncService {
     final requestId = _requestId(config.jornadaId, records);
     var response = await _client
         .post(
-          Uri.parse(config.endpoint.trim()),
+          endpoint,
           headers: const {'content-type': 'application/json; charset=utf-8'},
           body: jsonEncode({
             'action': 'upsert_records',
@@ -78,20 +74,19 @@ class SyncService {
       final location = response.headers['location'];
       if (location == null || location.trim().isEmpty) {
         throw StateError(
-          'Apps Script redirigió la respuesta (HTTP ${response.statusCode}) '
-          'sin indicar la URL de destino. No reenvíes todavía la ficha; '
-          'revisa si ya aparece en Sheets.',
+          'El receptor redirigió la respuesta (HTTP ${response.statusCode}) '
+          'sin indicar el destino. No reenvíes todavía; verifica primero si '
+          'el lote quedó confirmado.',
         );
       }
 
-      final redirectUri = Uri.parse(config.endpoint.trim()).resolve(location);
+      final redirectUri = endpoint.resolve(location);
       if (redirectUri.scheme != 'https' ||
           redirectUri.host != 'script.googleusercontent.com' ||
           redirectUri.userInfo.isNotEmpty) {
         throw StateError(
-          'Apps Script redirigió a una página de acceso o a un destino inesperado. '
-          'Revisa los permisos de la implementación y que el acceso no requiera '
-          'iniciar sesión con Google.',
+          'El receptor redirigió a un destino no permitido. No se repitió el '
+          'POST. Revisa la URL y los permisos del servicio.',
         );
       }
 
@@ -112,8 +107,8 @@ class SyncService {
       decoded = jsonDecode(response.body);
     } on FormatException {
       throw StateError(
-        'El endpoint respondió HTTP ${response.statusCode}, pero no devolvió JSON. '
-        'Verifica que la URL sea la implementación Web App terminada en /exec y que esté desplegada. '
+        'El receptor respondió HTTP ${response.statusCode}, pero no devolvió '
+        'JSON. Verifica la URL y el contrato del servicio. '
         'Respuesta: ${_shortBody(response.body, config.token)}',
       );
     }
@@ -122,36 +117,48 @@ class SyncService {
     }
     if (decoded['ok'] != true) {
       final error = _redact(
-        decoded['error']?.toString() ?? 'Apps Script rechazó el envío.',
+        decoded['error']?.toString() ?? 'El receptor rechazó el envío.',
         config.token,
       );
-      throw StateError('Apps Script no guardó el registro: $error');
+      throw StateError('El receptor no confirmó el registro: $error');
     }
     if (decoded['request_id'] != requestId) {
       throw StateError(
-        'La respuesta no corresponde a este envío. Confirma que configuraste el Web App correcto.',
+        'La respuesta no corresponde a este envío. Revisa la configuración '
+        'del receptor; los registros siguen pendientes.',
       );
     }
+
     final duplicateRequest = decoded['duplicate_request'] == true;
-    if (!duplicateRequest && decoded['inserted'] is! num) {
+    final inserted = _nonNegativeInt(decoded['inserted']);
+    final duplicates = decoded['duplicates'];
+    if (duplicates != null && duplicates is! List) {
       throw StateError(
-        'El endpoint respondió correctamente, pero no confirmó filas insertadas. '
-        'Verifica que la URL termine en /exec y no sea la página de prueba.',
+        'El receptor devolvió duplicados en un formato inválido; no se '
+        'archivó ningún registro.',
+      );
+    }
+    final duplicateRecords = duplicates is List ? duplicates.length : 0;
+    if (inserted == null ||
+        (duplicateRequest && inserted != 0) ||
+        (!duplicateRequest && inserted + duplicateRecords != records.length)) {
+      throw StateError(
+        'El receptor no confirmó un conteo completo e íntegro para los '
+        '${records.length} registro(s) enviados; no se archivó nada.',
       );
     }
 
     return SyncResult(
       requestId: requestId,
       message: decoded['message']?.toString() ?? '',
-      inserted: _intValue(decoded['inserted']),
+      inserted: inserted,
       duplicateRequest: duplicateRequest,
-      duplicateRecords: decoded['duplicates'] is List
-          ? (decoded['duplicates'] as List).length
-          : 0,
+      duplicateRecords: duplicateRecords,
     );
   }
 
-  int _intValue(Object? value) => value is num ? value.toInt() : 0;
+  int? _nonNegativeInt(Object? value) =>
+      value is int && value >= 0 ? value : null;
 
   String _shortBody(String body, String token) {
     final compact = _redact(body, token).replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -172,5 +179,6 @@ class SyncService {
     return sha256.convert(utf8.encode(material)).toString();
   }
 
+  @override
   void close() => _client.close();
 }
