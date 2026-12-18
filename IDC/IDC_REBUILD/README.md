@@ -10,8 +10,12 @@ Reconstrucción móvil offline-first de ID-CAP.
 - Mantiene un índice SQLite local para evitar duplicados aunque el operador borre archivos.
 - Captura credenciales con guía visual y conserva la imagen local.
 - Ejecuta OCR local con ML Kit y permite corregir los campos antes de guardar.
-- Envía registros individualmente o por lote a un Web App de Apps Script.
+- Envía registros individualmente o por lote mediante el puerto `SyncPort`.
 - Mantiene una pestaña remota de deduplicación separada de la tabla operativa.
+
+## Sincronización
+
+El contrato del puerto y del adaptador HTTPS está en [`docs/sync_port_contract.md`](docs/sync_port_contract.md). El código, las credenciales y el despliegue del receptor se mantienen en una herramienta separada, fuera de este repositorio.
 
 ## Estructura operativa
 
@@ -41,19 +45,16 @@ El etiquetado y la generación auditable de COCO/YOLO se documentan en [`tools/R
 
 ## Publicación mediante GitHub
 
-El workflow `.github/workflows/android-apk.yml` ejecuta `flutter analyze`, `flutter test` y genera un APK instalable como artefacto de GitHub Actions.
+El workflow versionado en la raíz, `.github/workflows/android-apk.yml`, ejecuta las pruebas Python, `flutter analyze`, `flutter test` y genera un APK instalable como artefacto de GitHub Actions. Se ejecuta al subir cambios a `main` o manualmente mediante **Run workflow**.
 
-Después de crear un repositorio vacío en GitHub, desde esta carpeta:
+Para publicar cambios desde la raíz de este repositorio ya configurado:
 
 ```text
-git init
-git add .
-git commit -m "Base funcional IDC"
-git branch -M main
-git remote add origin https://github.com/USUARIO/REPOSITORIO.git
-git push -u origin main
+git add .github IDC/IDC_REBUILD
+git commit -m "Describe el cambio"
+git push origin main
 ```
 
-Luego abre la pestaña **Actions**, espera a que termine `Build Android APK` y descarga el artefacto `idc-rebuild-apk`.
+Luego abre la pestaña **Actions**, espera a que termine `Build Android APK` y descarga el artefacto `idc-rebuild-apk`. La ejecución local y la compilación del APK no publican cambios ni sustituyen esta verificación remota.
 
 El APK generado por este workflow es para instalación de prueba. Para una distribución formal se debe configurar una firma Android privada mediante secretos de GitHub; nunca se deben subir keystores, contraseñas, tokens ni datos personales al repositorio.
