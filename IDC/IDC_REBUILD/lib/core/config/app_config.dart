@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
 import '../storage/storage_layout.dart';
 
 class AppConfig {
@@ -41,9 +43,9 @@ class AppConfig {
 
   bool get isReady => configurationIssue == null;
 
+  /// El token se guarda por separado en almacenamiento seguro.
   Map<String, String> toJson() => {
         'endpoint': endpoint.trim(),
-        'token': token,
         'operator': operator.trim(),
         'jornada_id': jornadaId.trim(),
       };
@@ -66,12 +68,39 @@ class AppConfig {
 class ConfigStore {
   const ConfigStore();
 
+  static const tokenStorageKey = 'idc_sync_access_token';
+  static const _secureStorage = FlutterSecureStorage(
+    aOptions: AndroidOptions(migrateWithBackup: true),
+  );
+
   Future<AppConfig> load(StorageLayout layout) async {
-    if (!await layout.configFile.exists()) return const AppConfig();
+    final secureToken = await _secureStorage.read(key: tokenStorageKey) ?? '';
+    if (!await layout.configFile.exists()) {
+      return AppConfig(token: secureToken);
+    }
+
     final decoded = jsonDecode(await layout.configFile.readAsString());
-    if (decoded is! Map<String, dynamic>) return const AppConfig();
-    // La carga nunca reescribe configuraciones antiguas ni inventa token.
-    return AppConfig.fromJson(decoded);
+    if (decoded is! Map<String, dynamic>) {
+      return AppConfig(token: secureToken);
+    }
+
+    final config = AppConfig.fromJson(decoded);
+    final legacyToken = config.token;
+    if (secureToken.isEmpty && legacyToken.isNotEmpty) {
+      // Escribir primero el secreto evita perderlo si falla la migración.
+      await _writeToken(legacyToken);
+    }
+    if (decoded.containsKey('token')) {
+      decoded.remove('token');
+      await _writeJson(layout, decoded);
+    }
+
+    return AppConfig(
+      endpoint: config.endpoint,
+      token: secureToken.isNotEmpty ? secureToken : legacyToken,
+      operator: config.operator,
+      jornadaId: config.jornadaId,
+    );
   }
 
   Future<String> loadOperator(StorageLayout layout) async =>
@@ -81,10 +110,25 @@ class ConfigStore {
       (await load(layout)).jornadaId;
 
   Future<void> save(StorageLayout layout, AppConfig config) async {
+    await _writeToken(config.token);
+    await _writeJson(layout, config.toJson());
+  }
+
+  static Future<void> _writeToken(String token) {
+    if (token.isEmpty) {
+      return _secureStorage.delete(key: tokenStorageKey);
+    }
+    return _secureStorage.write(key: tokenStorageKey, value: token);
+  }
+
+  static Future<void> _writeJson(
+    StorageLayout layout,
+    Map<String, dynamic> json,
+  ) async {
     await layout.root.create(recursive: true);
     final temporary = File('${layout.configFile.path}.tmp');
     await temporary.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(config.toJson()),
+      const JsonEncoder.withIndent('  ').convert(json),
       flush: true,
     );
     await temporary.rename(layout.configFile.path);

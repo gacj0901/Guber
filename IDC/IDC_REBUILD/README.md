@@ -17,6 +17,10 @@ Reconstrucción móvil offline-first de ID-CAP.
 
 El contrato del puerto y del adaptador HTTPS está en [`docs/sync_port_contract.md`](docs/sync_port_contract.md). El código, las credenciales y el despliegue del receptor se mantienen en una herramienta separada, fuera de este repositorio.
 
+## Credenciales locales
+
+El token del receptor se guarda mediante `flutter_secure_storage`, usando el mecanismo seguro de cada plataforma; no forma parte de `config.json`. Al cargar una configuración anterior, la app migra primero el token al almacenamiento seguro y después reescribe el JSON sin ese campo. El backup de datos de Android está desactivado en el manifiesto.
+
 ## Estructura operativa
 
 ```text
