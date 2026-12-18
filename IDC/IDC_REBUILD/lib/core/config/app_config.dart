@@ -19,22 +19,19 @@ class AppConfig {
   String? get configurationIssue {
     final value = endpoint.trim();
     if (value.isEmpty) {
-      return 'Configura la URL /exec del Web App de Apps Script.';
+      return 'Configura la URL HTTPS del receptor.';
     }
     final uri = Uri.tryParse(value);
     final validEndpoint = uri != null &&
         uri.scheme == 'https' &&
-        uri.host == 'script.google.com' &&
+        uri.host.isNotEmpty &&
         uri.userInfo.isEmpty &&
-        uri.pathSegments.length >= 4 &&
-        uri.pathSegments[0] == 'macros' &&
-        uri.pathSegments[1] == 's' &&
-        uri.pathSegments.last == 'exec';
+        !uri.hasFragment;
     if (!validEndpoint) {
-      return 'La URL debe ser HTTPS, pertenecer a script.google.com y terminar en /exec.';
+      return 'La URL del receptor debe ser HTTPS, sin credenciales ni fragmento.';
     }
     if (token.trim().isEmpty) {
-      return 'Configura el token compartido con Apps Script.';
+      return 'Configura el token de acceso del receptor.';
     }
     if (jornadaId.trim().isEmpty) {
       return 'Configura un identificador de jornada.';

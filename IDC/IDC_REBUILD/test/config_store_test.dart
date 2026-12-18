@@ -66,4 +66,22 @@ void main() {
     expect(loaded.configurationIssue, contains('token'));
     expect(await layout.configFile.readAsString(), before);
   });
+
+  test('acepta HTTPS genérico y rechaza destinos ambiguos', () {
+    AppConfig config(String endpoint) => AppConfig(
+          endpoint: endpoint,
+          token: 'unit-test-token',
+          jornadaId: 'JORNADA-TEST',
+        );
+
+    expect(config('https://receiver.example.test/v1/idc').isReady, isTrue);
+    for (final endpoint in [
+      'http://receiver.example.test/v1/idc',
+      'https://user@receiver.example.test/v1/idc',
+      'https://receiver.example.test/v1/idc#fragment',
+    ]) {
+      expect(config(endpoint).isReady, isFalse, reason: endpoint);
+      expect(config(endpoint).configurationIssue, contains('HTTPS'));
+    }
+  });
 }
